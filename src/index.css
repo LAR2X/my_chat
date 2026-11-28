@@ -35,3 +35,4 @@
 .bottom-note{font-size:8px}
 .sidebar-footer{padding-top:11px}
 @media(max-width:760px){.app-shell{grid-template-columns:1fr;grid-template-rows:minmax(190px,32vh) minmax(0,1fr);padding-bottom:0}.sidebar{display:flex;grid-row:1;min-height:0;padding:12px 12px 8px}.workspace-row{padding-bottom:9px}.search-box{height:32px}.new-message{height:33px;margin:8px 0 10px}.dm-heading{padding-bottom:4px}.conversation-list{min-height:0}.sidebar-footer{display:none}.chat-panel{grid-row:2;min-height:0}.chat-header{height:58px;padding:0 14px}.chat-content{padding:12px 14px}.composer-area{padding:0 12px 10px}.demo-pill{left:14px;bottom:17px}.mobile-tabs{display:none}}
+.message-search-input{width:min(220px,35vw);height:32px;border:1px solid #e8e7ed;border-radius:8px;padding:0 10px;outline:0;color:#393747;font-size:11px}.message-search-input:focus{border-color:#a395ed;box-shadow:0 0 0 3px #8877e51b}
