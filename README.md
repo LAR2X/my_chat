@@ -2,6 +2,14 @@
 
 A simple React chat app using Supabase for accounts, messages, and realtime updates.
 
+## Tech stack
+
+- React and TypeScript
+- Vite
+- Tailwind CSS
+- Supabase Auth, Postgres, and Realtime
+- Lucide icons
+
 ## Run the app
 
 1. Install the packages:
