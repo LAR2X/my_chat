@@ -51,8 +51,9 @@ export default function App() {
     return () => { alive = false }
   }, [user])
   useEffect(() => {
-    if (!supabase || !activeId) return
+    if (!supabase || !activeId || !user) return
     let alive = true
+    setMessages([])
     async function loadMessages() {
       const { data, error } = await supabase!.from('messages').select('*').eq('conversation_id', activeId).order('created_at')
       if (error) { setNotice(error.message); return }
@@ -63,15 +64,24 @@ export default function App() {
         : { data: [], error: null }
       if (profileError) { setNotice(profileError.message); return }
       const profileMap = new Map((profiles ?? []).map(profile => [profile.id, profile as Profile]))
-      if (alive) setMessages(rows.map(message => ({ ...message, sender: profileMap.get(message.sender_id) })))
+      if (alive) setMessages(previous => {
+        const merged = new Map(rows.map(message => [message.id, { ...message, sender: profileMap.get(message.sender_id) }]))
+        previous.forEach(message => merged.set(message.id, message))
+        return [...merged.values()].sort((a, b) => a.created_at.localeCompare(b.created_at))
+      })
     }
     void loadMessages()
     const channel = supabase.channel(`conversation-${activeId}`).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: `conversation_id=eq.${activeId}` }, async payload => {
       const { data } = await supabase!.from('profiles').select('*').eq('id', payload.new.sender_id).maybeSingle()
       if (alive) setMessages(previous => previous.some(m => m.id === payload.new.id) ? previous : [...previous, { ...payload.new, sender: data } as Message])
-    }).subscribe()
+    }).subscribe((status, error) => {
+      if (!alive) return
+      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        setNotice(`Live updates failed (${status}). ${error?.message ?? 'Check the Supabase Realtime settings and messages table publication.'}`)
+      }
+    })
     return () => { alive = false; void supabase!.removeChannel(channel) }
-  }, [activeId])
+  }, [activeId, user?.id])
   useEffect(() => { listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' }) }, [messages])
 
   async function loadConversations() {
@@ -149,8 +159,12 @@ export default function App() {
     e.preventDefault(); const content = text.trim()
     if (!content || !supabase || !activeId || !user) return
     setSending(true); setText('')
-    const { error } = await supabase.from('messages').insert({ conversation_id: activeId, sender_id: user.id, content })
+    const { data, error } = await supabase.from('messages').insert({ conversation_id: activeId, sender_id: user.id, content }).select('*').single()
     if (error) { setText(content); setNotice(error.message) }
+    else {
+      const { data: sender } = await supabase.from('profiles').select('*').eq('id', user.id).maybeSingle()
+      setMessages(previous => previous.some(message => message.id === data.id) ? previous : [...previous, { ...data, sender: (sender as Profile | null) ?? undefined } as Message])
+    }
     setSending(false)
   }
   const demo = !user

@@ -62,3 +62,9 @@ create policy "Members can send as themselves" on public.messages
 grant select, insert on public.conversations to authenticated;
 grant select, insert, delete on public.conversation_members to authenticated;
 grant select, insert on public.messages to authenticated;
+
+-- Enable Postgres Changes for the messages table.
+do $$ begin
+  alter publication supabase_realtime add table public.messages;
+exception when duplicate_object then null;
+end $$;
