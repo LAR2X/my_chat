@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { supabase, isSupabaseConfigured, type Conversation, type Message, type Profile } from './lib/supabase'
-import { ArrowUp, CircleHelp, Hash, Inbox, LockKeyhole, MessageCircle, MoreHorizontal, Paperclip, Plus, Search, Settings, Smile, Sparkles, Users, X } from 'lucide-react'
+import { ArrowUp, CircleHelp, Inbox, LockKeyhole, MessageCircle, MoreHorizontal, Paperclip, Plus, Search, Settings, Smile, Sparkles, Users, X } from 'lucide-react'
 function Avatar({ initials, color = 'blue', small = false }: { initials: string; color?: string; small?: boolean }) { return <div className={`avatar ${color} ${small ? 'avatar-sm' : ''}`}>{initials}</div> }
 
 export default function App() {
