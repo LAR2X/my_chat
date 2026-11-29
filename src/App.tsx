@@ -12,6 +12,7 @@ export default function App() {
   const [profileBusy, setProfileBusy] = useState(false)
   const [profileError, setProfileError] = useState('')
   const [conversations, setConversations] = useState<Conversation[]>([])
+  const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({})
   const [messages, setMessages] = useState<Message[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [text, setText] = useState('')
@@ -33,6 +34,8 @@ export default function App() {
   const [notice, setNotice] = useState('')
   const listRef = useRef<HTMLDivElement>(null)
   const audioContextRef = useRef<AudioContext | null>(null)
+  const activeIdRef = useRef<string | null>(activeId)
+  activeIdRef.current = activeId
   const active = conversations.find(c => c.id === activeId)
 
   function playMessageSound() {
@@ -99,7 +102,6 @@ export default function App() {
     }
     void loadMessages()
     const channel = supabase.channel(`conversation-${activeId}`).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: `conversation_id=eq.${activeId}` }, async payload => {
-      if (payload.new.sender_id !== user.id) playMessageSound()
       const { data } = await supabase!.from('profiles').select('*').eq('id', payload.new.sender_id).maybeSingle()
       if (alive) setMessages(previous => previous.some(m => m.id === payload.new.id) ? previous : [...previous, { ...payload.new, sender: data } as Message])
     }).subscribe((status, error) => {
@@ -110,6 +112,23 @@ export default function App() {
     })
     return () => { alive = false; void supabase!.removeChannel(channel) }
   }, [activeId, user?.id])
+  useEffect(() => {
+    if (!supabase || !user || conversations.length === 0) return
+    const conversationIds = new Set(conversations.map(conversation => conversation.id))
+    const channel = supabase.channel(`user-messages-${user.id}`).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, payload => {
+      const message = payload.new as Message
+      if (!conversationIds.has(message.conversation_id) || message.sender_id === user.id) return
+      playMessageSound()
+      if (message.conversation_id !== activeIdRef.current) {
+        setUnreadCounts(previous => ({ ...previous, [message.conversation_id]: (previous[message.conversation_id] ?? 0) + 1 }))
+      }
+    }).subscribe((status, error) => {
+      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        setNotice(`Live notifications failed (${status}). ${error?.message ?? 'Check the Supabase Realtime settings and messages table publication.'}`)
+      }
+    })
+    return () => { void supabase!.removeChannel(channel) }
+  }, [user?.id, conversations.map(conversation => conversation.id).join(',')])
   useEffect(() => { listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' }) }, [messages])
 
   async function loadConversations() {
@@ -117,7 +136,7 @@ export default function App() {
     const { data, error } = await supabase.from('conversation_members').select('conversation:conversations(*)').eq('user_id', user.id)
     if (error) { setNotice(error.message); return }
     const rows = (data ?? []).flatMap(row => row.conversation ? [row.conversation as unknown as Conversation] : [])
-    setConversations(rows); setActiveId(rows[0]?.id ?? null)
+    setConversations(rows); setUnreadCounts({}); setActiveId(rows[0]?.id ?? null)
   }
   async function createConversation(e: FormEvent) {
     e.preventDefault()
@@ -152,6 +171,7 @@ export default function App() {
     if (error) { setNotice(error.message); return }
     const remaining = conversations.filter(item => item.id !== conversation.id)
     setConversations(remaining)
+    setUnreadCounts(previous => { const next = { ...previous }; delete next[conversation.id]; return next })
     if (activeId === conversation.id) {
       setActiveId(remaining[0]?.id ?? null)
       setMessages([])
@@ -215,7 +235,8 @@ export default function App() {
     <aside className="rail"><div className="brand-mark"><MessageCircle size={19} strokeWidth={2.6}/><span className="brand-dot"/></div><button className="rail-button selected" aria-label="Messages"><MessageCircle size={19}/></button><button className="rail-button" aria-label="Mentions"><Inbox size={19}/></button><button className="rail-button" aria-label="People"><Users size={19}/></button><div className="rail-bottom"><button className="rail-button" aria-label="Help"><CircleHelp size={19}/></button><button className="rail-button" aria-label="Profile settings" onClick={() => user ? openProfile() : (setAuthMode('login'), setAuthOpen(true))}><Settings size={19}/></button><button className="avatar-button" aria-label="View profile" onClick={() => user ? openProfile() : (setAuthMode('login'), setAuthOpen(true))}><Avatar initials={(profile?.display_name || user?.email || 'JL').slice(0,2).toUpperCase()} color="dark" small avatarUrl={profile?.avatar_url}/></button></div></aside>
     <aside className="sidebar"><div className="workspace-row"><div className="workspace-icon">s</div><div className="workspace-name">my chat<span>Your conversations</span></div></div><div className="search-box"><Search size={15}/><input aria-label="Search conversations" placeholder="Find a conversation" value={search} onChange={e => setSearch(e.target.value)}/></div><button className="new-message" onClick={() => demo ? (setAuthMode('signup'), setAuthOpen(true)) : setNewChatOpen(true)}><Plus size={16}/> New conversation</button><div className="section-heading dm-heading"><span>CONVERSATIONS</span><button className="tiny-plus" onClick={() => demo ? setAuthOpen(true) : setNewChatOpen(true)}><Plus size={15}/></button></div><div className="conversation-list">{visibleConversations.map(person => {
       const title = person.title || 'Direct message'
-      return <div className="conversation-item" key={person.id}><button className={`conversation ${person.id === activeId ? 'active' : ''}`} onClick={() => setActiveId(person.id)}><div className="avatar-wrap"><Avatar initials={title.slice(0,2).toUpperCase()} color="violet" small/></div><div className="conversation-copy"><div className="conversation-title">{title}</div><div className="conversation-preview">Open conversation</div></div></button><button className="conversation-delete" aria-label={`Delete ${title} for me`} title="Delete for me" onClick={() => void deleteConversation(person)}><Trash2 size={15}/></button></div>
+      const unread = unreadCounts[person.id] ?? 0
+      return <div className="conversation-item" key={person.id}><button className={`conversation ${person.id === activeId ? 'active' : ''}`} onClick={() => { setActiveId(person.id); setUnreadCounts(previous => ({ ...previous, [person.id]: 0 })) }}><div className="avatar-wrap"><Avatar initials={title.slice(0,2).toUpperCase()} color="violet" small/></div><div className="conversation-copy"><div className="conversation-title">{title}</div><div className="conversation-preview">{unread ? `${unread} new message${unread === 1 ? '' : 's'}` : 'Open conversation'}</div></div>{unread > 0 && <span className="unread-badge">{unread > 99 ? '99+' : unread}</span>}</button><button className="conversation-delete" aria-label={`Delete ${title} for me`} title="Delete for me" onClick={() => void deleteConversation(person)}><Trash2 size={15}/></button></div>
     })}{conversations.length === 0 && <div className="empty-sidebar">No conversations yet.<br/>Start one with a teammate.</div>}</div><button className="profile-entry" onClick={() => user ? openProfile() : (setAuthMode('login'), setAuthOpen(true))}><Avatar initials={(profile?.display_name || user?.email || 'JL').slice(0,2).toUpperCase()} color="dark" small avatarUrl={profile?.avatar_url}/><span><b>{profile?.display_name || user?.email || 'Your account'}</b><small>{user ? 'Edit profile' : 'Sign in to edit profile'}</small></span><Settings size={15}/></button><div className="sidebar-footer"><div className="status-pill"><span/> All systems normal</div><span>v1.0.0</span></div></aside>
     <main className="chat-panel"><header className="chat-header"><div className="chat-heading"><div className="header-avatar"><Avatar initials={(active?.title ?? 'DM').slice(0,2).toUpperCase()} color="violet" small/></div><div><h1>{active?.title || 'Your messages'}</h1><p>{active ? 'Private conversation' : 'Choose a conversation or start a new one'}</p></div></div><div className="header-actions">{messageSearchOpen && <input className="message-search-input" aria-label="Search messages" placeholder="Search messages…" value={messageSearch} onChange={e => setMessageSearch(e.target.value)} autoFocus/>}<button className="header-icon" aria-label={messageSearchOpen ? 'Close message search' : 'Search messages'} onClick={() => { setMessageSearchOpen(open => !open); setMessageSearch('') }}>{messageSearchOpen ? <X size={18}/> : <Search size={18}/>}</button></div></header>
       <div className="chat-content" ref={listRef}>{messages.length ? <>{normalizedMessageSearch && <div className="date-divider"><span/><label>{visibleMessages.length} matching message{visibleMessages.length === 1 ? '' : 's'}</label><span/></div>}{visibleMessages.length ? <div className="message-stack">{visibleMessages.map(m => { const mine = m.sender_id === user?.id; const name = m.sender?.display_name || m.sender?.email?.split('@')[0] || (mine ? 'You' : 'Teammate'); return <article className={`message-row ${mine ? 'mine' : ''}`} key={m.id}><Avatar initials={name.slice(0,2).toUpperCase()} color={mine ? 'dark' : 'violet'} small avatarUrl={m.sender?.avatar_url}/><div className="message-body"><div className="message-meta"><strong>{mine ? 'You' : name}</strong><time>{new Date(m.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time></div><div className={`bubble ${mine ? 'mine-bubble' : ''}`}>{m.content}</div></div></article> })}</div> : normalizedMessageSearch ? <div className="blank-state"><h2>No matching messages</h2><p>Try another word or name.</p></div> : <div className="blank-state"><div className="blank-icon"><MessageCircle size={25}/></div><h2>Start the conversation</h2><p>Send a message to say hello.</p></div>}</> : <div className="blank-state"><div className="blank-icon"><MessageCircle size={25}/></div><h2>{active ? 'Start the conversation' : 'No conversation selected'}</h2><p>{active ? 'Send a message to say hello.' : 'Start a conversation with a teammate.'}</p></div>}</div>
