@@ -65,7 +65,8 @@ export default function App() {
       if (profileError) { setNotice(profileError.message); return }
       const profileMap = new Map((profiles ?? []).map(profile => [profile.id, profile as Profile]))
       if (alive) setMessages(previous => {
-        const merged = new Map(rows.map(message => [message.id, { ...message, sender: profileMap.get(message.sender_id) }]))
+        const merged = new Map<string, Message>()
+        rows.forEach(message => merged.set(message.id, { ...message, sender: profileMap.get(message.sender_id) }))
         previous.forEach(message => merged.set(message.id, message))
         return [...merged.values()].sort((a, b) => a.created_at.localeCompare(b.created_at))
       })
