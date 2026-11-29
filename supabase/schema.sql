@@ -87,6 +87,8 @@ create policy "Users can create conversations" on public.conversations
   for insert to authenticated with check (created_by = (select auth.uid()));
 create policy "Members can read their own memberships" on public.conversation_members
   for select to authenticated using (user_id = (select auth.uid()));
+create policy "Users can remove themselves from conversations" on public.conversation_members
+  for delete to authenticated using (user_id = (select auth.uid()));
 create policy "Creators can add themselves to a conversation" on public.conversation_members
   for insert to authenticated with check (
     user_id = (select auth.uid()) or (select public.is_conversation_creator(conversation_id))
@@ -101,7 +103,8 @@ create policy "Members can send as themselves" on public.messages
   );
 
 grant select, update on public.profiles to authenticated;
-grant select, insert on public.conversations, public.conversation_members to authenticated;
+grant select, insert on public.conversations to authenticated;
+grant select, insert, delete on public.conversation_members to authenticated;
 grant select, insert on public.messages to authenticated;
 
 -- Required for Postgres Changes subscriptions. Safe to run more than once.

@@ -43,6 +43,8 @@ create policy "Users can create conversations" on public.conversations
 
 create policy "Members can read their own memberships" on public.conversation_members
   for select to authenticated using (user_id = (select auth.uid()));
+create policy "Users can remove themselves from conversations" on public.conversation_members
+  for delete to authenticated using (user_id = (select auth.uid()));
 create policy "Creators can add themselves to a conversation" on public.conversation_members
   for insert to authenticated with check (
     user_id = (select auth.uid()) or (select public.is_conversation_creator(conversation_id))
@@ -56,3 +58,7 @@ create policy "Members can send as themselves" on public.messages
   for insert to authenticated with check (
     sender_id = (select auth.uid()) and (select public.is_conversation_member(conversation_id))
   );
+
+grant select, insert on public.conversations to authenticated;
+grant select, insert, delete on public.conversation_members to authenticated;
+grant select, insert on public.messages to authenticated;
