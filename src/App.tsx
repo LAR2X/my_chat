@@ -32,7 +32,32 @@ export default function App() {
   const [sending, setSending] = useState(false)
   const [notice, setNotice] = useState('')
   const listRef = useRef<HTMLDivElement>(null)
+  const audioContextRef = useRef<AudioContext | null>(null)
   const active = conversations.find(c => c.id === activeId)
+
+  function playMessageSound() {
+    if (typeof window === 'undefined' || !window.AudioContext) return
+    try {
+      const context = audioContextRef.current ?? new window.AudioContext()
+      audioContextRef.current = context
+      if (context.state === 'suspended') void context.resume().catch(() => {})
+      const oscillator = context.createOscillator()
+      const gain = context.createGain()
+      const now = context.currentTime
+      oscillator.type = 'sine'
+      oscillator.frequency.setValueAtTime(740, now)
+      oscillator.frequency.setValueAtTime(980, now + 0.11)
+      gain.gain.setValueAtTime(0.0001, now)
+      gain.gain.exponentialRampToValueAtTime(0.12, now + 0.02)
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28)
+      oscillator.connect(gain)
+      gain.connect(context.destination)
+      oscillator.start(now)
+      oscillator.stop(now + 0.29)
+    } catch {
+      // Audio may be unavailable or blocked by the browser's autoplay policy.
+    }
+  }
 
   useEffect(() => {
     if (!supabase) return
@@ -40,6 +65,7 @@ export default function App() {
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => setUser(session?.user ? { id: session.user.id, email: session.user.email } : null))
     return () => listener.subscription.unsubscribe()
   }, [])
+  useEffect(() => () => { void audioContextRef.current?.close(); audioContextRef.current = null }, [])
   useEffect(() => { if (!supabase || !user) { setConversations([]); setMessages([]); setActiveId(null); return } void loadConversations() }, [user])
   useEffect(() => {
     if (!supabase || !user) { setProfile(null); return }
@@ -73,6 +99,7 @@ export default function App() {
     }
     void loadMessages()
     const channel = supabase.channel(`conversation-${activeId}`).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: `conversation_id=eq.${activeId}` }, async payload => {
+      if (payload.new.sender_id !== user.id) playMessageSound()
       const { data } = await supabase!.from('profiles').select('*').eq('id', payload.new.sender_id).maybeSingle()
       if (alive) setMessages(previous => previous.some(m => m.id === payload.new.id) ? previous : [...previous, { ...payload.new, sender: data } as Message])
     }).subscribe((status, error) => {
