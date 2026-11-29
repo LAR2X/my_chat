@@ -1,4 +1,4 @@
-# Orbit Chat
+# my chat
 
 A simple React chat app using Supabase for accounts, messages, and realtime updates.
 
